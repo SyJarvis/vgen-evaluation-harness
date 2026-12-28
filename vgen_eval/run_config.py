@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import re
 from typing import Any, Mapping
@@ -17,7 +18,21 @@ class ConfigError(ValueError):
 _TOP_LEVEL_KEYS = frozenset({"run", "model", "scorer", "runtime", "tasks"})
 _RUN_KEYS = frozenset({"name", "output_root", "output_dir"})
 _MODEL_IDENTITY_KEYS = frozenset(
-    {"name", "backend", "device", "dtype", "cpu_offload", "local_files_only", "api_key_env"}
+    {
+        "name",
+        "backend",
+        "device",
+        "dtype",
+        "cpu_offload",
+        "local_files_only",
+        "api_key_env",
+        "base_url",
+        "timeout",
+        "max_retries",
+        "response_format",
+        "send_diffusion_params",
+        "extra_body",
+    }
 )
 _GENERATION_KEYS = frozenset(
     {
@@ -61,8 +76,9 @@ _TASK_KEYS = frozenset(
     }
 )
 
-_MODEL_BACKENDS = frozenset({"local_flux2_klein", "mock"})
+_MODEL_BACKENDS = frozenset({"local_flux2_klein", "mock", "openai_image"})
 _DTYPES = frozenset({"bfloat16", "float16", "float32"})
+_RESPONSE_FORMATS = frozenset({"b64_json", "url"})
 _SCORER_BACKENDS = frozenset({"geneval_subprocess", "mock"})
 _SCORER_DEVICES = frozenset({"cuda", "cpu"})
 _MOCK_MODES = frozenset({"all_pass", "all_fail", "alternating"})
@@ -330,26 +346,87 @@ def resolve_config(raw: Mapping[str, Any], *, limit: int | None = None) -> dict[
         raise ConfigError(
             f"model.backend must be one of {sorted(_MODEL_BACKENDS)}, got {model_backend!r}"
         )
-    device = _require_nonempty_str(raw_model.get("device", "cuda:0"), "model.device")
-    dtype = _require_nonempty_str(raw_model.get("dtype", "bfloat16"), "model.dtype")
-    if dtype not in _DTYPES:
-        raise ConfigError(f"model.dtype must be one of {sorted(_DTYPES)}, got {dtype!r}")
-    cpu_offload = _require_bool(raw_model.get("cpu_offload", False), "model.cpu_offload")
-    local_files_only = _require_bool(
-        raw_model.get("local_files_only", False),
-        "model.local_files_only",
-    )
-    api_key_env = _optional_nonempty_str(raw_model.get("api_key_env", None), "model.api_key_env")
+    if model_backend == "openai_image":
+        base_url = _require_nonempty_str(raw_model.get("base_url"), "model.base_url")
+        raw_api_key_env = raw_model.get("api_key_env", None)
+        api_key_env = (
+            "OPENAI_API_KEY"
+            if raw_api_key_env is None
+            else _require_nonempty_str(raw_api_key_env, "model.api_key_env")
+        )
+        timeout = _require_pos_finite_float(raw_model.get("timeout", 300.0), "model.timeout")
+        max_retries = _require_nonneg_int(raw_model.get("max_retries", 3), "model.max_retries")
+        response_format = _require_nonempty_str(
+            raw_model.get("response_format", "b64_json"),
+            "model.response_format",
+        )
+        if response_format not in _RESPONSE_FORMATS:
+            raise ConfigError(
+                f"model.response_format must be one of {sorted(_RESPONSE_FORMATS)}, "
+                f"got {response_format!r}"
+            )
+        send_diffusion_params = _require_bool(
+            raw_model.get("send_diffusion_params", True),
+            "model.send_diffusion_params",
+        )
+        raw_extra_body = _optional_mapping(raw_model.get("extra_body", None), "model.extra_body")
+        extra_body: dict[str, Any] = {}
+        for key, value in raw_extra_body.items():
+            if not isinstance(key, str) or not key.strip():
+                raise ConfigError("model.extra_body keys must be non-empty strings")
+            extra_body[key] = value
 
-    resolved_model = {
-        "name": model_name,
-        "backend": model_backend,
-        "device": device,
-        "dtype": dtype,
-        "cpu_offload": cpu_offload,
-        "local_files_only": local_files_only,
-        "api_key_env": api_key_env,
-    }
+        resolved_model: dict[str, Any] = {
+            "name": model_name,
+            "backend": model_backend,
+            "base_url": base_url,
+            "api_key_env": api_key_env,
+            "timeout": timeout,
+            "max_retries": max_retries,
+            "response_format": response_format,
+            "send_diffusion_params": send_diffusion_params,
+            "extra_body": extra_body,
+        }
+    else:
+        device = _require_nonempty_str(raw_model.get("device", "cuda:0"), "model.device")
+        dtype = _require_nonempty_str(raw_model.get("dtype", "bfloat16"), "model.dtype")
+        if dtype not in _DTYPES:
+            raise ConfigError(f"model.dtype must be one of {sorted(_DTYPES)}, got {dtype!r}")
+        cpu_offload = _require_bool(raw_model.get("cpu_offload", False), "model.cpu_offload")
+        local_files_only = _require_bool(
+            raw_model.get("local_files_only", False),
+            "model.local_files_only",
+        )
+        api_key_env = _optional_nonempty_str(raw_model.get("api_key_env", None), "model.api_key_env")
+        if "base_url" in raw_model:
+            _optional_nonempty_str(raw_model["base_url"], "model.base_url")
+        if "timeout" in raw_model and raw_model["timeout"] is not None:
+            _require_pos_finite_float(raw_model["timeout"], "model.timeout")
+        if "max_retries" in raw_model and raw_model["max_retries"] is not None:
+            _require_nonneg_int(raw_model["max_retries"], "model.max_retries")
+        if "response_format" in raw_model and raw_model["response_format"] is not None:
+            rf = _require_nonempty_str(raw_model["response_format"], "model.response_format")
+            if rf not in _RESPONSE_FORMATS:
+                raise ConfigError(
+                    f"model.response_format must be one of {sorted(_RESPONSE_FORMATS)}, got {rf!r}"
+                )
+        if "send_diffusion_params" in raw_model and raw_model["send_diffusion_params"] is not None:
+            _require_bool(raw_model["send_diffusion_params"], "model.send_diffusion_params")
+        if "extra_body" in raw_model and raw_model["extra_body"] is not None:
+            raw_extra = _require_mapping(raw_model["extra_body"], "model.extra_body")
+            for key in raw_extra.keys():
+                if not isinstance(key, str) or not key.strip():
+                    raise ConfigError("model.extra_body keys must be non-empty strings")
+
+        resolved_model = {
+            "name": model_name,
+            "backend": model_backend,
+            "device": device,
+            "dtype": dtype,
+            "cpu_offload": cpu_offload,
+            "local_files_only": local_files_only,
+            "api_key_env": api_key_env,
+        }
     model_gen_defaults = {k: raw_model[k] for k in _GENERATION_KEYS if k in raw_model}
 
     # Run section (optional)
@@ -456,6 +533,18 @@ def resolve_config(raw: Mapping[str, Any], *, limit: int | None = None) -> dict[
         "model": resolved_model,
         "tasks": resolved_tasks,
     }
+
+
+def model_api_key(model_config: Mapping[str, Any]) -> str | None:
+    if model_config.get("backend") != "openai_image":
+        return None
+    env_name = model_config.get("api_key_env") or "OPENAI_API_KEY"
+    if not isinstance(env_name, str) or not env_name.strip():
+        return None
+    value = os.environ.get(env_name.strip())
+    if value is None or not value.strip():
+        return None
+    return value
 
 
 def config_sha256(resolved: Mapping[str, Any]) -> str:

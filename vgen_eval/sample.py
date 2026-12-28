@@ -47,9 +47,10 @@ class GenerationResult:
     peak_vram_allocated_mb: float | None = None
     peak_vram_reserved_mb: float | None = None
     error: str | None = None
+    actual_prompt: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "id": self.id,
             "artifact_relpath": self.artifact_relpath,
             "artifact_sha256": self.artifact_sha256,
@@ -62,6 +63,9 @@ class GenerationResult:
             "peak_vram_reserved_mb": self.peak_vram_reserved_mb,
             "error": self.error,
         }
+        if self.actual_prompt is not None:
+            payload["actual_prompt"] = self.actual_prompt
+        return payload
 
 
 @dataclass

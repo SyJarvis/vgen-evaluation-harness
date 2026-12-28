@@ -98,6 +98,7 @@ tasks/geneval/artifacts/
 - 默认 `seed: 42` 配合 `num_images_per_prompt: 4` 时，每条 prompt 依次使用种子 `42, 43, 44, 45`；也可通过 `seeds: [...]` 显式指定长度为 `num_images_per_prompt` 的种子列表。
 - 建议正式测速时将 `runtime.warmup` 设为 `1`，以便将首次冷启动耗时单独记录在 `perf.cold_start_seconds` 中，避免污染稳态延迟统计。
 - 显存紧张时可设置 `model.cpu_offload: true`（此时随机数生成器自动切至 CPU 设备），也可通过环境变量 `VGEN_EVAL_DEVICE` 在不改 YAML 的前提下切换目标 GPU。
+- 若被测模型以 HTTP 服务形式部署（如 vLLM-Omni、SGLang Diffusion 或兼容 OpenAI Images API 的网关），可将 `model.backend` 设为 `openai_image` 并参考 [configs/openai_image_geneval.yaml](../configs/openai_image_geneval.yaml) 与 [docs/文生图服务接口协议.md](文生图服务接口协议.md) 配置 `base_url`、`api_key_env`、`response_format` 与 `send_diffusion_params`。
 
 ---
 

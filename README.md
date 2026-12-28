@@ -3,6 +3,7 @@
 Protocol v1 视觉生成评测引擎（Python 包名 `vgen_eval`，CLI 入口 `vgen-eval` / `python -m vgen_eval`）。
 
 当前 MVP 聚焦于 **文生图（T2I）组合指令遵循评测**：
+- **主流 HTTP 服务后端**：`openai_image`（标准 OpenAI Images API 调用方 `POST {base_url}/images/generations`，兼容 vLLM-Omni、SGLang Diffusion 与商业网关；服务侧接入协议见 [docs/文生图服务接口协议.md](docs/文生图服务接口协议.md)）
 - **默认本地模型后端**：`local_flux2_klein`（适配 `black-forest-labs/FLUX.2-klein-4B`，基于 `diffusers.Flux2KleinPipeline`）
 - **内置离线自检后端**：`mock`（零模型下载、零 GPU 依赖）
 - **评测任务**：`geneval`（6 类组合能力宏平均，支持官方 `geneval_subprocess` 子进程评分器与 `mock` 评分器）
@@ -39,9 +40,10 @@ python -m venv .venv
 
 ## 配置文件说明
 
-仓库提供两份参考配置：
+仓库提供三份参考配置：
 - `configs/smoke_mock.yaml`：离线自检配置（`model.backend: mock` + `scorer.backend: mock`）。
 - `configs/flux2_klein_4b_geneval.yaml`：本地 GPU 评测配置（`FLUX.2-klein-4B` 默认参数：`1024x1024`、`num_inference_steps: 4`、`guidance_scale: 1.0`、`bfloat16`、`num_images_per_prompt: 4`、`warmup: 1`）。
+- `configs/openai_image_geneval.yaml`：OpenAI Images API 兼容服务评测配置（`model.backend: openai_image`，调用 `POST {base_url}/images/generations`，默认透传 `seed` / `num_inference_steps` / `guidance_scale` 到 `extra_body`，对接严格商业网关时可设 `send_diffusion_params: false`）。
 
 最小配置示例：
 
@@ -52,7 +54,7 @@ run:
 
 model:
   name: black-forest-labs/FLUX.2-klein-4B
-  backend: local_flux2_klein # local_flux2_klein | mock
+  backend: local_flux2_klein # local_flux2_klein | openai_image | mock
   device: cuda:0             # 可通过环境变量 VGEN_EVAL_DEVICE 覆盖
   dtype: bfloat16            # bfloat16 | float16 | float32
   cpu_offload: false
@@ -134,5 +136,6 @@ tasks:
 - **已验证**：配置解析与严格校验、`RunStore` 与 Protocol v1 产物结构、GenEval 宏平均与错误口径、`GenEvalSubprocessScorer` 子进程协议（stub 验证）、两阶段生命周期与断点续跑、`Flux2KleinBackend` 离线单元测试、完整 CLI 子进程端到端测试。
 - **尚未验证（已知局限）**：
   - 尚未在真实 GPU 上运行 `FLUX.2-klein-4B` 全量 553 prompt（2,212 图）与官方 Mask2Former GenEval 评分器进行实测对齐，因此产物与 `describe` 中固定标记 `official_alignment: "unverified"`。
+  - 外部 OpenAI Images API 兼容文生图服务接入协议与 `curl` 自检见 [docs/文生图服务接口协议.md](docs/文生图服务接口协议.md)。
   - 完整 GenEval 协议说明与评分器隔离环境配置见 [docs/GenEval评测协议与环境准备.md](docs/GenEval评测协议与环境准备.md)。
   - Artificial Analysis Image Arena 评测方法、`FLUX.2-klein-4B` 官方资料核对与 `108` 服务器实测观测命令见 [docs/ImageArena与FLUX2-klein-4B评测说明.md](docs/ImageArena与FLUX2-klein-4B评测说明.md)。

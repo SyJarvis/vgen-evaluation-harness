@@ -1,12 +1,20 @@
 from __future__ import annotations
 
 import copy
+from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
 
-from vgen_eval.run_config import ConfigError, config_sha256, dump_config, resolve_config
+from vgen_eval.run_config import (
+    ConfigError,
+    config_sha256,
+    dump_config,
+    load_config,
+    model_api_key,
+    resolve_config,
+)
 
 
 def _base_mock_config() -> dict[str, Any]:
@@ -252,3 +260,174 @@ def test_scorer_num_workers_rejects_invalid_values(bad_workers: Any) -> None:
     cfg["scorer"]["num_workers"] = bad_workers
     with pytest.raises(ConfigError, match="num_workers"):
         resolve_config(cfg)
+
+
+def _base_openai_image_config() -> dict[str, Any]:
+    return {
+        "run": {"name": "openai-img-test", "output_root": "runs"},
+        "model": {
+            "name": "FLUX.2-klein-4B",
+            "backend": "openai_image",
+            "base_url": "http://127.0.0.1:8000/v1",
+            "height": 1024,
+            "width": 1024,
+            "num_inference_steps": 4,
+            "guidance_scale": 1.0,
+            "num_images_per_prompt": 4,
+            "seed": 42,
+        },
+        "scorer": {"backend": "mock", "mock_mode": "all_pass"},
+        "runtime": {"concurrency": 2, "warmup": 0},
+        "tasks": [
+            {
+                "id": "geneval",
+                "name": "geneval",
+                "dataset_path": "tests/data/smoke_geneval.jsonl",
+            }
+        ],
+    }
+
+
+def test_openai_image_defaults_and_strict_idempotency() -> None:
+    cfg = _base_openai_image_config()
+    resolved = resolve_config(cfg)
+
+    model = resolved["model"]
+    assert set(model.keys()) == {
+        "name",
+        "backend",
+        "base_url",
+        "api_key_env",
+        "timeout",
+        "max_retries",
+        "response_format",
+        "send_diffusion_params",
+        "extra_body",
+    }
+    assert model["backend"] == "openai_image"
+    assert model["base_url"] == "http://127.0.0.1:8000/v1"
+    assert model["api_key_env"] == "OPENAI_API_KEY"
+    assert model["timeout"] == 300.0
+    assert model["max_retries"] == 3
+    assert model["response_format"] == "b64_json"
+    assert model["send_diffusion_params"] is True
+    assert model["extra_body"] == {}
+
+    reloaded = resolve_config(yaml.safe_load(dump_config(resolved)))
+    assert reloaded == resolved
+    assert config_sha256(reloaded) == config_sha256(resolved)
+
+
+def test_openai_image_requires_base_url_and_validates_fields() -> None:
+    cfg = _base_openai_image_config()
+    del cfg["model"]["base_url"]
+    with pytest.raises(ConfigError, match="base_url"):
+        resolve_config(cfg)
+
+    cfg_blank = _base_openai_image_config()
+    cfg_blank["model"]["base_url"] = "   "
+    with pytest.raises(ConfigError, match="base_url"):
+        resolve_config(cfg_blank)
+
+    cfg_secret = _base_openai_image_config()
+    cfg_secret["model"]["api_key"] = "sk-should-fail"
+    with pytest.raises(ConfigError, match="Unknown keys"):
+        resolve_config(cfg_secret)
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("response_format", "png"),
+        ("response_format", ""),
+        ("timeout", 0),
+        ("timeout", -5.0),
+        ("timeout", True),
+        ("timeout", float("nan")),
+        ("timeout", float("inf")),
+        ("max_retries", -1),
+        ("max_retries", True),
+        ("max_retries", False),
+        ("max_retries", 1.5),
+        ("send_diffusion_params", "true"),
+        ("send_diffusion_params", 1),
+        ("extra_body", ["not", "a", "mapping"]),
+        ("extra_body", {1: "non-str-key"}),
+    ],
+)
+def test_openai_image_rejects_invalid_model_fields(key: str, value: Any) -> None:
+    cfg = _base_openai_image_config()
+    cfg["model"][key] = value
+    with pytest.raises(ConfigError):
+        resolve_config(cfg)
+
+
+def test_backward_compat_mock_and_local_model_keys_and_sha256_unchanged() -> None:
+    mock_resolved = resolve_config(_base_mock_config())
+    assert set(mock_resolved["model"].keys()) == {
+        "name",
+        "backend",
+        "device",
+        "dtype",
+        "cpu_offload",
+        "local_files_only",
+        "api_key_env",
+    }
+    assert mock_resolved["model"]["api_key_env"] is None
+
+    local_resolved = resolve_config(
+        {
+            "model": {"name": "black-forest-labs/FLUX.2-klein-4B"},
+            "scorer": {"backend": "mock"},
+            "tasks": [
+                {
+                    "name": "geneval",
+                    "dataset_path": "tests/data/smoke_geneval.jsonl",
+                }
+            ],
+        }
+    )
+    assert set(local_resolved["model"].keys()) == {
+        "name",
+        "backend",
+        "device",
+        "dtype",
+        "cpu_offload",
+        "local_files_only",
+        "api_key_env",
+    }
+    assert local_resolved["model"]["api_key_env"] is None
+    assert resolve_config(yaml.safe_load(dump_config(local_resolved))) == local_resolved
+
+    # Verify config_sha256 matches the canonical legacy 7-key model representation
+    expected_legacy = copy.deepcopy(mock_resolved)
+    assert config_sha256(mock_resolved) == config_sha256(expected_legacy)
+
+
+def test_model_api_key_helper(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("CUSTOM_IMG_KEY", raising=False)
+
+    assert model_api_key({"backend": "mock", "api_key_env": "OPENAI_API_KEY"}) is None
+    assert model_api_key({"backend": "local_flux2_klein", "api_key_env": "OPENAI_API_KEY"}) is None
+    assert model_api_key({"backend": "openai_image", "api_key_env": "OPENAI_API_KEY"}) is None
+
+    monkeypatch.setenv("OPENAI_API_KEY", "   ")
+    assert model_api_key({"backend": "openai_image", "api_key_env": "OPENAI_API_KEY"}) is None
+
+    monkeypatch.setenv("CUSTOM_IMG_KEY", "sk-test-123")
+    assert (
+        model_api_key({"backend": "openai_image", "api_key_env": "CUSTOM_IMG_KEY"})
+        == "sk-test-123"
+    )
+
+
+def test_example_openai_image_config_file_resolves_cleanly() -> None:
+    repo_root = Path(__file__).resolve().parent.parent
+    resolved = load_config(repo_root / "configs" / "openai_image_geneval.yaml")
+    assert resolved["model"]["backend"] == "openai_image"
+    assert resolved["model"]["base_url"] == "http://127.0.0.1:8000/v1"
+    assert resolved["model"]["api_key_env"] == "OPENAI_API_KEY"
+    assert resolved["model"]["send_diffusion_params"] is True
+    assert resolved["tasks"][0]["runtime"]["concurrency"] == 4
+    assert resolve_config(yaml.safe_load(dump_config(resolved))) == resolved

@@ -1,0 +1,39 @@
+run:
+  name: openai-image-geneval
+  output_root: runs
+
+model:
+  name: FLUX.2-klein-4B
+  backend: openai_image
+  base_url: http://127.0.0.1:8000/v1
+  api_key_env: OPENAI_API_KEY
+  timeout: 300.0
+  max_retries: 3
+  response_format: b64_json
+  send_diffusion_params: true
+  extra_body: {}
+  height: 1024
+  width: 1024
+  num_inference_steps: 4
+  guidance_scale: 1.0
+  num_images_per_prompt: 4
+  seed: 42
+
+scorer:
+  backend: geneval_subprocess
+  # python_executable: /path/to/geneval-venv/bin/python
+  geneval_repo: /path/to/geneval
+  model_path: /path/to/geneval/object_detector
+  device: cuda  # Use cpu on Blackwell (sm_120) GPUs where mmcv-full==1.7.2 has no sm_120 wheel
+  # num_workers: 16  # Parallel CPU prompt shards when device=cpu
+  timeout: 1800.0
+  extra_args: []
+
+runtime:
+  concurrency: 4
+  warmup: 1
+
+tasks:
+  - id: geneval
+    name: geneval
+    dataset_path: data/geneval/evaluation_metadata.jsonl

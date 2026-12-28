@@ -47,7 +47,7 @@ def describe() -> dict[str, Any]:
         "protocol_version": PROTOCOL_VERSION,
         "engine": ENGINE_NAME,
         "version": __version__,
-        "backends": ["local_flux2_klein", "mock"],
+        "backends": ["local_flux2_klein", "mock", "openai_image"],
         "scorers": ["geneval_subprocess", "mock"],
         "tasks": sorted(ADAPTERS),
         "metric_units": dict(METRIC_UNITS),
