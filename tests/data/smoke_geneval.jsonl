@@ -1,0 +1,6 @@
+{"tag": "single_object", "include": [{"class": "umbrella", "count": 1}], "prompt": "a photo of an umbrella"}
+{"tag": "two_object", "include": [{"class": "bench", "count": 1}, {"class": "dog", "count": 1}], "prompt": "a photo of a bench and a dog"}
+{"tag": "counting", "include": [{"class": "apple", "count": 3}], "prompt": "a photo of three apples"}
+{"tag": "colors", "include": [{"class": "car", "count": 1, "color": "blue"}], "prompt": "a photo of a blue car"}
+{"tag": "position", "include": [{"class": "cup", "count": 1}, {"class": "book", "count": 1, "position": ["left of", 0]}], "prompt": "a photo of a book left of a cup"}
+{"tag": "color_attr", "include": [{"class": "bicycle", "count": 1, "color": "red"}, {"class": "chair", "count": 1, "color": "green"}], "prompt": "a photo of a red bicycle and a green chair"}

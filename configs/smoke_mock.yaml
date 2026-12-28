@@ -1,0 +1,28 @@
+run:
+  name: smoke-mock-geneval
+  output_root: runs
+
+model:
+  name: mock/smoke-t2i
+  backend: mock
+  device: cpu
+  dtype: float32
+  height: 64
+  width: 64
+  num_inference_steps: 1
+  guidance_scale: 1.0
+  num_images_per_prompt: 2
+  seed: 42
+
+scorer:
+  backend: mock
+  mock_mode: all_pass
+
+runtime:
+  concurrency: 1
+  warmup: 0
+
+tasks:
+  - id: geneval
+    name: geneval
+    dataset_path: tests/data/smoke_geneval.jsonl

@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+runs/
+data/*
+!data/.gitkeep
+.DS_Store
+wiki/*
+.venv-geneval/
+third_party/
+logs/

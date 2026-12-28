@@ -1,0 +1,14 @@
+{
+  "kind": "t2i_compositional",
+  "tags": [
+    "single_object",
+    "two_object",
+    "counting",
+    "colors",
+    "position",
+    "color_attr"
+  ],
+  "default_num_images_per_prompt": 4,
+  "default_split": "test",
+  "default_dataset_filename": "evaluation_metadata.jsonl"
+}
