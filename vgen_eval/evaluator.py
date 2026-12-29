@@ -2,12 +2,15 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
+import os
 import sys
 import threading
 import time
 from typing import Any, Callable, TextIO
 
 from .api import create_backend
+from .api.openai_image import OpenAIImageBackend
+from .run_config import validate_extra_body
 from .media import verify_artifact
 from .perf import summarize_perf
 from .protocol import ENGINE_NAME, PROTOCOL_VERSION
@@ -72,6 +75,17 @@ def run_task(
     )
 
     backend = create_backend(store.config["model"])
+    runtime_extra = os.environ.get("MODEL_BENCH_VGEN_EXTRA_BODY_JSON", "")
+    if runtime_extra:
+        if not isinstance(backend, OpenAIImageBackend):
+            raise ValueError("runtime extra_body is only supported by openai_image")
+        parsed_extra = json.loads(runtime_extra)
+        if not isinstance(parsed_extra, dict):
+            raise ValueError("MODEL_BENCH_VGEN_EXTRA_BODY_JSON must contain an object")
+        if store.config["model"].get("extra_body"):
+            raise ValueError("runtime extra_body is reserved for redacted engine configurations")
+        backend.extra_body.update(parsed_extra)
+        validate_extra_body(backend.extra_body)
     scorer = create_scorer(task_cfg["scorer"])
 
     context = {

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 from io import BytesIO
+import json
 import math
 import os
 from pathlib import Path
@@ -40,6 +41,11 @@ class OpenAIImageBackend:
         self.response_format = str(model_config.get("response_format", "b64_json"))
         self.send_diffusion_params = bool(model_config.get("send_diffusion_params", True))
         raw_extra = model_config.get("extra_body") or {}
+        env_extra = os.environ.get("MODEL_BENCH_VGEN_EXTRA_BODY_JSON", "")
+        if env_extra:
+            parsed_extra = json.loads(env_extra)
+            if not isinstance(parsed_extra, dict):
+                raise ValueError("MODEL_BENCH_VGEN_EXTRA_BODY_JSON must contain an object")
         self.extra_body: dict[str, Any] = dict(raw_extra)
         self._client: Any = None
         self._load_lock = threading.Lock()

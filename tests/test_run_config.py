@@ -303,6 +303,7 @@ def test_openai_image_defaults_and_strict_idempotency() -> None:
         "response_format",
         "send_diffusion_params",
         "extra_body",
+        "extra_body_sha256",
     }
     assert model["backend"] == "openai_image"
     assert model["base_url"] == "http://127.0.0.1:8000/v1"

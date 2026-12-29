@@ -32,6 +32,7 @@ _MODEL_IDENTITY_KEYS = frozenset(
         "response_format",
         "send_diffusion_params",
         "extra_body",
+        "extra_body_sha256",
     }
 )
 _GENERATION_KEYS = frozenset(
@@ -83,6 +84,22 @@ _SCORER_BACKENDS = frozenset({"geneval_subprocess", "mock"})
 _SCORER_DEVICES = frozenset({"cuda", "cpu"})
 _MOCK_MODES = frozenset({"all_pass", "all_fail", "alternating"})
 _TASK_ID_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+_SECRET_KEY_PARTS = ("key", "token", "secret", "password", "authorization", "credential")
+
+
+def _has_secret_field(value: Any) -> bool:
+    if isinstance(value, Mapping):
+        return any(any(part in str(key).casefold() for part in _SECRET_KEY_PARTS)
+                   or _has_secret_field(item) for key, item in value.items())
+    if isinstance(value, list):
+        return any(_has_secret_field(item) for item in value)
+    return False
+
+
+def validate_extra_body(value: Any) -> None:
+    _require_mapping(value, "model.extra_body")
+    if _has_secret_field(value):
+        raise ConfigError("model.extra_body may not contain credentials")
 
 
 def _is_int(value: Any) -> bool:
@@ -370,11 +387,23 @@ def resolve_config(raw: Mapping[str, Any], *, limit: int | None = None) -> dict[
             "model.send_diffusion_params",
         )
         raw_extra_body = _optional_mapping(raw_model.get("extra_body", None), "model.extra_body")
+        for key in raw_extra_body:
+            if any(part in str(key).casefold() for part in _SECRET_KEY_PARTS):
+                raise ConfigError("model.extra_body may not contain credentials")
         extra_body: dict[str, Any] = {}
         for key, value in raw_extra_body.items():
             if not isinstance(key, str) or not key.strip():
                 raise ConfigError("model.extra_body keys must be non-empty strings")
             extra_body[key] = value
+        extra_body_digest = _optional_nonempty_str(
+            raw_model.get("extra_body_sha256"), "model.extra_body_sha256"
+        )
+        if extra_body_digest:
+            actual_digest = hashlib.sha256(
+                json.dumps(extra_body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+            ).hexdigest()
+            if extra_body_digest != actual_digest:
+                raise ConfigError("model.extra_body_sha256 does not match extra_body")
 
         resolved_model: dict[str, Any] = {
             "name": model_name,
@@ -386,6 +415,7 @@ def resolve_config(raw: Mapping[str, Any], *, limit: int | None = None) -> dict[
             "response_format": response_format,
             "send_diffusion_params": send_diffusion_params,
             "extra_body": extra_body,
+            "extra_body_sha256": extra_body_digest,
         }
     else:
         device = _require_nonempty_str(raw_model.get("device", "cuda:0"), "model.device")
