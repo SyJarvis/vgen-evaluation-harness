@@ -432,3 +432,48 @@ def test_example_openai_image_config_file_resolves_cleanly() -> None:
     assert resolved["model"]["send_diffusion_params"] is True
     assert resolved["tasks"][0]["runtime"]["concurrency"] == 4
     assert resolve_config(yaml.safe_load(dump_config(resolved))) == resolved
+
+
+def test_openai_image_redacted_extra_body_sha256() -> None:
+    import hashlib
+    import json
+    import pytest
+    from vgen_eval.run_config import ConfigError, resolve_config
+
+    def _make_cfg(extra_body: dict, digest: str) -> dict:
+        return {
+            "model": {
+                "name": "FLUX.2-klein-4B",
+                "backend": "openai_image",
+                "base_url": "http://127.0.0.1:8000/v1",
+                "extra_body": extra_body,
+                "extra_body_sha256": digest,
+            },
+            "scorer": {"backend": "mock", "mock_mode": "all_pass"},
+            "tasks": [
+                {
+                    "id": "geneval",
+                    "name": "geneval",
+                    "dataset_path": "tests/data/smoke_geneval.jsonl",
+                }
+            ],
+        }
+
+    payload = {"chat_template_kwargs": {"thinking": True}}
+    digest = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    ).hexdigest()
+
+    resolved_redacted = resolve_config(_make_cfg({}, digest))
+    assert resolved_redacted["model"]["extra_body"] == {}
+    assert resolved_redacted["model"]["extra_body_sha256"] == digest
+
+    with pytest.raises(ConfigError, match="64-character lowercase hex sha256"):
+        resolve_config(_make_cfg({}, "not-a-valid-sha256"))
+
+    with pytest.raises(ConfigError, match="does not match extra_body"):
+        resolve_config(_make_cfg({"chat_template_kwargs": {"thinking": False}}, digest))
+
+    resolved_matching = resolve_config(_make_cfg(payload, digest))
+    assert resolved_matching["model"]["extra_body"] == payload
+    assert resolved_matching["model"]["extra_body_sha256"] == digest

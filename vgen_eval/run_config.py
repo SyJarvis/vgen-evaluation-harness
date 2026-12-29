@@ -399,11 +399,14 @@ def resolve_config(raw: Mapping[str, Any], *, limit: int | None = None) -> dict[
             raw_model.get("extra_body_sha256"), "model.extra_body_sha256"
         )
         if extra_body_digest:
-            actual_digest = hashlib.sha256(
-                json.dumps(extra_body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-            ).hexdigest()
-            if extra_body_digest != actual_digest:
-                raise ConfigError("model.extra_body_sha256 does not match extra_body")
+            if not re.fullmatch(r"[0-9a-f]{64}", extra_body_digest):
+                raise ConfigError("model.extra_body_sha256 must be a 64-character lowercase hex sha256")
+            if extra_body:
+                actual_digest = hashlib.sha256(
+                    json.dumps(extra_body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+                ).hexdigest()
+                if extra_body_digest != actual_digest:
+                    raise ConfigError("model.extra_body_sha256 does not match extra_body")
 
         resolved_model: dict[str, Any] = {
             "name": model_name,

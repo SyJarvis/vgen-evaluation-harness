@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import hashlib
 import json
 import os
 import sys
@@ -76,6 +77,8 @@ def run_task(
 
     backend = create_backend(store.config["model"])
     runtime_extra = os.environ.get("MODEL_BENCH_VGEN_EXTRA_BODY_JSON", "")
+    expected_extra_digest = store.config["model"].get("extra_body_sha256")
+    empty_extra_digest = hashlib.sha256(b"{}").hexdigest()
     if runtime_extra:
         if not isinstance(backend, OpenAIImageBackend):
             raise ValueError("runtime extra_body is only supported by openai_image")
@@ -84,8 +87,20 @@ def run_task(
             raise ValueError("MODEL_BENCH_VGEN_EXTRA_BODY_JSON must contain an object")
         if store.config["model"].get("extra_body"):
             raise ValueError("runtime extra_body is reserved for redacted engine configurations")
+        if expected_extra_digest:
+            actual_extra_digest = hashlib.sha256(
+                json.dumps(parsed_extra, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+            ).hexdigest()
+            if actual_extra_digest != expected_extra_digest:
+                raise ValueError("MODEL_BENCH_VGEN_EXTRA_BODY_JSON does not match model.extra_body_sha256")
         backend.extra_body.update(parsed_extra)
         validate_extra_body(backend.extra_body)
+    elif (
+        expected_extra_digest
+        and not store.config["model"].get("extra_body")
+        and expected_extra_digest != empty_extra_digest
+    ):
+        raise ValueError("MODEL_BENCH_VGEN_EXTRA_BODY_JSON is required for redacted extra_body")
     scorer = create_scorer(task_cfg["scorer"])
 
     context = {
